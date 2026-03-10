@@ -1,0 +1,13 @@
+scan_name = "tiny-gct-gap-search"
+n_values = [3, 4, 5]
+n_max_factor = 2
+degree_values = [2, 3, 4]
+stretch_factors = [1, 2, 3]
+max_rows = 6
+min_first_row_ratio = 0.38
+families = ["hook_plus_block", "fat_rows", "long_first_row_rect_tail"]
+det_backend = "structural-proxy"
+perm_backend = "structural-proxy"
+database_path = "data/results.duckdb"
+markdown_report_path = "reports/latest_report.md"
+plot_path = "reports/latest_gap_scores.png"

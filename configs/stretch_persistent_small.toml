@@ -1,0 +1,19 @@
+scan_name = "stretch-persistent-small"
+n_values = [2, 3]
+n_max_factor = 2
+degree_values = [2]
+stretch_factors = [1, 2, 3]
+max_rows = 5
+min_first_row_ratio = 0.45
+families = [
+  "fat_rows",
+  "long_first_row_rect_tail",
+  "paired_equal_tail",
+  "paired_even_tail",
+  "paired_block_pairs",
+]
+det_backend = "sage-exact"
+perm_backend = "sage-exact"
+database_path = "data/stretch_persistent_results.duckdb"
+markdown_report_path = "reports/stretch_persistent_report.md"
+plot_path = "reports/stretch_persistent_gap_scores.png"
