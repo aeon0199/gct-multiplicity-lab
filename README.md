@@ -39,7 +39,8 @@ output/jupyter-notebook/
 ## Quickstart
 
 ```bash
-cd /Users/joshmalone/Code/projects/gct-multiplicity-lab
+git clone https://github.com/aeon0199/gct-multiplicity-lab.git
+cd gct-multiplicity-lab
 uv venv
 source .venv/bin/activate
 uv pip install -e ".[dev]"
@@ -53,8 +54,7 @@ pytest
 SageMath and Symmetrica are installed in a dedicated conda-forge environment:
 
 ```bash
-source /Users/joshmalone/miniforge3/etc/profile.d/conda.sh
-mamba activate gct-sage
+conda activate gct-sage
 sage --version
 gct-gap backend-status
 ```
@@ -137,11 +137,11 @@ Those families are tagged as `target::ultra_thin_bounded_body` and scored with t
 
 The current negative structural memo for the present generator bias is:
 
-- [docs/stretch_gate_negative_conjecture.md](/Users/joshmalone/Code/projects/gct-multiplicity-lab/docs/stretch_gate_negative_conjecture.md)
+- [docs/stretch_gate_negative_conjecture.md](docs/stretch_gate_negative_conjecture.md)
 
 ## Sage milestone plan
 
-When SageMath is installed, wire the backends listed in [docs/build-spec.md](/Users/joshmalone/Code/projects/gct-multiplicity-lab/docs/build-spec.md) into:
+When SageMath is installed, wire the backends listed in [docs/build-spec.md](docs/build-spec.md) into:
 
 - `gct_multiplicity_lab/backends/sage_stub.py`
 - `gct_multiplicity_lab/det_side_filter.py`

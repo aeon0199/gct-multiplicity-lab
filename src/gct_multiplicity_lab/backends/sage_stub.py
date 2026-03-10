@@ -18,7 +18,6 @@ DEFAULT_SAGE_CANDIDATES = (
     os.environ.get("SAGE_BIN"),
     str(Path(sys.executable).resolve().parent / "sage"),
     shutil.which("sage"),
-    "/Users/joshmalone/miniforge3/envs/gct-sage/bin/sage",
 )
 
 
