@@ -37,6 +37,7 @@ class ScanConfig:
     database_path: Path
     markdown_report_path: Path
     plot_path: Path
+    witness_mode: str = "legacy_partition_stretch"
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any], root: Path) -> "ScanConfig":
@@ -51,6 +52,7 @@ class ScanConfig:
             families=tuple(str(name) for name in payload["families"]),
             det_backend=str(payload["det_backend"]),
             perm_backend=str(payload["perm_backend"]),
+            witness_mode=str(payload.get("witness_mode", "legacy_partition_stretch")),
             database_path=root / str(payload["database_path"]),
             markdown_report_path=root / str(payload["markdown_report_path"]),
             plot_path=root / str(payload["plot_path"]),
@@ -68,6 +70,9 @@ class Candidate:
     generator_strategy: str = "structured_partition_v1"
     candidate_role: str = "target"
     control_kind: str | None = None
+    witness_mode: str = "legacy_partition_stretch"
+    stretch_factor: int = 1
+    base_partition: Partition | None = None
     lineage: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -115,6 +120,7 @@ class CandidateEvaluation:
 @dataclass(frozen=True)
 class CandidateRanking:
     candidate_id: str
+    witness_mode: str
     rank_score: float
     stretch_rank_score: float
     coefficient_rank_score: float
@@ -141,6 +147,11 @@ class CandidateRanking:
 class HWVAnalysis:
     highest_weight: Partition
     generator: str
+    witness_mode: str
+    witness_present: bool
+    witness_gap_value: float
+    witness_gap_label: str
+    witness_gap_basis: str
     shape_metrics: dict[str, Any]
     determinant_orbit_multiplicity: int | None
     permanent_orbit_multiplicity: int | None

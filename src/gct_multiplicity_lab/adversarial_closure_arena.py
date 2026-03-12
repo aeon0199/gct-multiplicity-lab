@@ -16,6 +16,7 @@ from .models import (
     ProbeCalibrationRecord,
 )
 from .partitions import shape_features, stretch_partition
+from .witness_modes import trajectory_policy
 
 
 def _probe_score(result: str) -> float:
@@ -36,21 +37,14 @@ def _stretched_candidate(candidate: Candidate, factor: int) -> Candidate:
     features["padding_gap"] = float(candidate.search_slice.padding_gap)
     lineage = dict(candidate.lineage)
     lineage["stretch_factor"] = factor
-    return replace(candidate, partition=stretched_partition, features=features, lineage=lineage)
-
-
-def _stretch_witness_status(stretch_summary: list[dict[str, object]]) -> str:
-    witness_by_factor = {
-        int(item["stretch_factor"]): bool(item["witness_present"])
-        for item in stretch_summary
-    }
-    if not witness_by_factor.get(1, False):
-        return "failed_at_k1"
-    if not witness_by_factor.get(2, False):
-        return "failed_at_k2"
-    if all(witness_by_factor.get(factor, False) for factor in sorted(witness_by_factor)):
-        return "survived_all_tested_stretches"
-    return "failed_after_k2"
+    return replace(
+        candidate,
+        partition=stretched_partition,
+        features=features,
+        stretch_factor=factor,
+        base_partition=candidate.base_partition or candidate.partition,
+        lineage=lineage,
+    )
 
 
 def _probe_failure_status(first_row: float | None, body: float | None) -> str:
@@ -65,13 +59,6 @@ def _probe_failure_status(first_row: float | None, body: float | None) -> str:
     if failed_first:
         return "failed_first_row_probe"
     return "failed_body_probe"
-
-
-def _k_first_failure(stretch_summary: list[dict[str, object]]) -> int | None:
-    for item in stretch_summary:
-        if not bool(item["witness_present"]):
-            return int(item["stretch_factor"])
-    return None
 
 
 def _degradation_slope(stretch_summary: list[dict[str, object]]) -> float:
@@ -321,7 +308,7 @@ def run_adversarial_closure_arena(
 
     manifest = {
         "arena_kernel_version": "observer_aligned_arena_v1",
-        "stretch_gate_version": "k2_orbit_witness_gate_v1",
+        "stretch_gate_version": "witness_specific_front_door_gate_v2",
         "probe_versions": [
             "boundary_first_row_collapse_probe_v1",
             "body_diffusion_probe_v1",
@@ -331,6 +318,7 @@ def run_adversarial_closure_arena(
             "synthetic_regularized_tail_control_v1",
         ],
         "stretch_factors": list(stretch_factors),
+        "witness_modes": sorted({candidate.witness_mode for candidate in arena_candidates}),
         "target_candidate_ids": [candidate.candidate_id for candidate in target_candidates],
         "control_candidate_ids": [candidate.candidate_id for candidate in control_candidates],
     }
@@ -346,6 +334,7 @@ def run_adversarial_closure_arena(
                 "family": candidate.family,
                 "family_class": candidate.family_class,
                 "generator_strategy": candidate.generator_strategy,
+                "witness_mode": candidate.witness_mode,
                 "lineage": candidate.lineage,
             },
         )
@@ -361,13 +350,16 @@ def run_adversarial_closure_arena(
                 determinant,
                 permanent,
             )
-            witness_present = hwv.orbit_hwv_nonvanishing == "yes"
+            witness_present = hwv.witness_present
             stretch_score = 1.0 if witness_present else 0.0
             stretch_summary.append(
                 {
                     "stretch_factor": factor,
                     "partition": list(stretched_candidate.partition),
+                    "witness_mode": stretched_candidate.witness_mode,
                     "orbit_gap_status": hwv.orbit_gap_status,
+                    "witness_gap_label": hwv.witness_gap_label,
+                    "witness_gap_value": hwv.witness_gap_value,
                     "orbit_hwv_nonvanishing": hwv.orbit_hwv_nonvanishing,
                     "witness_present": witness_present,
                     "determinant_orbit_multiplicity": determinant_orbit_multiplicity(determinant),
@@ -384,6 +376,8 @@ def run_adversarial_closure_arena(
                 payload={
                     "stretched_partition": list(stretched_candidate.partition),
                     "witness_present": witness_present,
+                    "witness_gap_label": hwv.witness_gap_label,
+                    "witness_gap_value": hwv.witness_gap_value,
                     "orbit_gap_status": hwv.orbit_gap_status,
                     "determinant_orbit_multiplicity": determinant_orbit_multiplicity(determinant),
                     "permanent_orbit_multiplicity": permanent_orbit_multiplicity(permanent),
@@ -394,11 +388,15 @@ def run_adversarial_closure_arena(
             sum(float(item["stretch_witness_score"]) for item in stretch_summary) / max(1, len(stretch_summary)),
             3,
         )
-        stretch_witness_status = _stretch_witness_status(stretch_summary)
-        passed_stretch_gate = stretch_witness_status in {
-            "failed_after_k2",
-            "survived_all_tested_stretches",
-        }
+        policy = trajectory_policy(
+            candidate.witness_mode,
+            {
+                int(item["stretch_factor"]): bool(item["witness_present"])
+                for item in stretch_summary
+            },
+        )
+        stretch_witness_status = str(policy["stretch_witness_status"])
+        passed_stretch_gate = bool(policy["passed_front_door"])
         if not passed_stretch_gate:
             log_event(
                 candidate,
@@ -406,7 +404,7 @@ def run_adversarial_closure_arena(
                 event_stage="stretch_gate",
                 payload={
                     "stretch_witness_status": stretch_witness_status,
-                    "k_first_failure": _k_first_failure(stretch_summary),
+                    "k_first_failure": policy["k_first_failure"],
                 },
             )
 
@@ -419,7 +417,7 @@ def run_adversarial_closure_arena(
             first_row_scores: list[float] = []
             body_scores: list[float] = []
             for factor, stretched_candidate, determinant, permanent, hwv in evaluated_factors:
-                if hwv.orbit_hwv_nonvanishing != "yes":
+                if not hwv.witness_present:
                     log_event(
                         candidate,
                         event_type="probe_skipped",
@@ -542,11 +540,13 @@ def run_adversarial_closure_arena(
             "candidate_role": candidate.candidate_role,
             "control_kind": candidate.control_kind,
             "lineage": candidate.lineage,
-            "k_first_failure": _k_first_failure(stretch_summary),
+            "k_first_failure": policy["k_first_failure"],
             "failure_cause": failure_cause,
             "degradation_slope": _degradation_slope(stretch_summary),
             "probe_survival_fraction": probe_survival_fraction,
             "cross_probe_agreement": cross_probe_agreement,
+            "front_door_factor": policy["front_door_factor"],
+            "emergence_at_front_door": policy["emergence_at_front_door"],
         }
         profiles.append(
             ArenaFamilyProfile(
@@ -565,7 +565,7 @@ def run_adversarial_closure_arena(
                 stretch_witness_status=stretch_witness_status,
                 probe_failure_status=probe_failure_status,
                 passed_stretch_gate=passed_stretch_gate,
-                k_first_failure=_k_first_failure(stretch_summary),
+                k_first_failure=policy["k_first_failure"],
                 failure_cause=failure_cause,
                 degradation_slope=_degradation_slope(stretch_summary),
                 probe_survival_fraction=probe_survival_fraction,

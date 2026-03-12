@@ -3,9 +3,21 @@ from __future__ import annotations
 from statistics import mean
 
 from .models import CandidateEvaluation, CandidateRanking, DeterminantSignal, HWVAnalysis, PermanentSignal
+from .witness_modes import trajectory_policy, witness_gap
 
 
-def gap_score(determinant: DeterminantSignal, permanent: PermanentSignal) -> float:
+def gap_score(
+    determinant: DeterminantSignal,
+    permanent: PermanentSignal,
+    witness_mode: str = "legacy_partition_stretch",
+) -> float:
+    if witness_mode == "ratio_growth":
+        ratio_result = witness_gap(witness_mode, determinant, permanent)
+        return round(
+            35.0 * determinant.suppression_score / 100.0
+            + 65.0 * min(100.0, 40.0 * float(ratio_result["value"])),
+            3,
+        )
     return round(
         0.57 * determinant.suppression_score + 0.43 * permanent.positivity_score,
         3,
@@ -15,6 +27,7 @@ def gap_score(determinant: DeterminantSignal, permanent: PermanentSignal) -> flo
 def orbit_primary_score(hwv: HWVAnalysis) -> float:
     status_bonus = {
         "candidate_gap": 120.0,
+        "ratio_gap": 95.0,
         "shared_positive": 70.0,
         "unresolved": 40.0,
         "fully_suppressed": 10.0,
@@ -60,27 +73,9 @@ def _max_status(values: list[str], order: dict[str, int], default: str) -> str:
 
 def _witness_trajectory(evaluations: list[CandidateEvaluation]) -> dict[int, bool]:
     return {
-        int(evaluation.stretch_factor): evaluation.hwv.orbit_hwv_nonvanishing == "yes"
+        int(evaluation.stretch_factor): bool(evaluation.hwv.witness_present)
         for evaluation in sorted(evaluations, key=lambda item: item.stretch_factor)
     }
-
-
-def _k_first_failure(witness_by_factor: dict[int, bool]) -> int | None:
-    for factor in sorted(witness_by_factor):
-        if not witness_by_factor[factor]:
-            return factor
-    return None
-
-
-def _failure_cause_summary(witness_by_factor: dict[int, bool]) -> str:
-    first_failure = _k_first_failure(witness_by_factor)
-    if first_failure is None:
-        return "survived_all_tested_stretches"
-    if first_failure == 1:
-        return "stretch_at_k1"
-    if first_failure == 2:
-        return "stretch_at_k2"
-    return "stretch_after_k2"
 
 
 def _degradation_slope(witness_by_factor: dict[int, bool]) -> float:
@@ -98,27 +93,45 @@ def _degradation_slope(witness_by_factor: dict[int, bool]) -> float:
 
 def stretch_primary_score(evaluations: list[CandidateEvaluation]) -> tuple[float, dict[str, object]]:
     witness_by_factor = _witness_trajectory(evaluations)
-    witness_k1 = witness_by_factor.get(1)
-    witness_k2 = witness_by_factor.get(2)
-    witness_k3 = witness_by_factor.get(3)
-    first_failure = _k_first_failure(witness_by_factor)
+    witness_mode = evaluations[0].hwv.witness_mode
+    policy = trajectory_policy(witness_mode, witness_by_factor)
+    witness_k1 = policy["witness_present_k1"]
+    witness_k2 = policy["witness_present_k2"]
+    witness_k3 = policy["witness_present_k3"]
+    first_failure = policy["k_first_failure"]
     degradation = _degradation_slope(witness_by_factor)
-    failure_cause = _failure_cause_summary(witness_by_factor)
+    failure_cause = str(policy["failure_cause_summary"])
     score = 200.0
-    score += 35.0 if witness_k1 else -80.0
-    score += 160.0 if witness_k2 else -70.0
-    if witness_k3 is True:
-        score += 80.0
-    elif witness_k3 is False:
-        score -= 12.0
-    if first_failure is None:
-        score += 30.0
-    elif first_failure == 3:
-        score += 12.0
-    elif first_failure == 2:
-        score -= 18.0
-    elif first_failure == 1:
-        score -= 40.0
+    if witness_mode == "ratio_growth":
+        score += 15.0 if witness_k1 else 0.0
+        score += 180.0 if witness_k2 else -120.0
+        if witness_k3 is True:
+            score += 95.0
+        elif witness_k3 is False:
+            score -= 30.0
+        if bool(policy["emergence_at_front_door"]):
+            score += 25.0
+        if first_failure is None:
+            score += 30.0
+        elif first_failure == 3:
+            score += 8.0
+        elif first_failure == 2:
+            score -= 30.0
+    else:
+        score += 35.0 if witness_k1 else -80.0
+        score += 160.0 if witness_k2 else -70.0
+        if witness_k3 is True:
+            score += 80.0
+        elif witness_k3 is False:
+            score -= 12.0
+        if first_failure is None:
+            score += 30.0
+        elif first_failure == 3:
+            score += 12.0
+        elif first_failure == 2:
+            score -= 18.0
+        elif first_failure == 1:
+            score -= 40.0
     score += 45.0 * degradation
     score += max(evaluation.hwv.orbit_gap_score for evaluation in evaluations) * 0.25
     return round(score, 3), {
@@ -176,6 +189,7 @@ def summarize_evaluations(
     )
     return CandidateRanking(
         candidate_id=candidate_id,
+        witness_mode=best_evaluation.hwv.witness_mode,
         rank_score=rank_score,
         stretch_rank_score=stretch_rank_score,
         coefficient_rank_score=coefficient_rank_score,

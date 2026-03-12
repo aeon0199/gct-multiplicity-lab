@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from .storage import ResultStore
+from .witness_modes import witness_spec
 
 
 def build_rank_table(store: ResultStore, run_id: str, limit: int = 20) -> pd.DataFrame:
@@ -48,6 +49,7 @@ def write_markdown_report(
     closure_subtest_frame: pd.DataFrame,
     path: Path,
     run_id: str,
+    witness_mode: str,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     table = "_No candidates were ranked in this run._" if frame.empty else frame.to_markdown(index=False)
@@ -66,11 +68,16 @@ def write_markdown_report(
         if closure_subtest_frame.empty
         else closure_subtest_frame.to_markdown(index=False)
     )
+    witness = witness_spec(witness_mode)
     lines = [
         f"# GCT Multiplicity Lab Report",
         "",
         f"- Run ID: `{run_id}`",
         f"- Candidates shown: `{len(frame)}`",
+        f"- Witness mode: `{witness.name}`",
+        f"- Witness summary: {witness.summary}",
+        f"- Stretch semantics: {witness.stretch_semantics}",
+        f"- Gap semantics: {witness.gap_semantics}",
         "",
         "## Ranked Candidates",
         "",

@@ -8,8 +8,14 @@ from gct_multiplicity_lab.models import (
 from gct_multiplicity_lab.rank_candidates import summarize_evaluations
 
 
-def _hwv(status: str, closure_status: str, orbit_gap_score: float) -> HWVAnalysis:
-    orbit_nonvanishing = "yes" if status in {"candidate_gap", "shared_positive"} else "no"
+def _hwv(
+    status: str,
+    closure_status: str,
+    orbit_gap_score: float,
+    *,
+    witness_mode: str = "legacy_partition_stretch",
+) -> HWVAnalysis:
+    orbit_nonvanishing = "yes" if status in {"candidate_gap", "shared_positive", "ratio_gap"} else "no"
     determinant_suppression = "yes" if status in {"candidate_gap", "fully_suppressed"} else "no"
     localization_status = "required" if orbit_nonvanishing == "yes" else "not_required"
     boundary_risk = "high" if status == "candidate_gap" else "low"
@@ -17,6 +23,11 @@ def _hwv(status: str, closure_status: str, orbit_gap_score: float) -> HWVAnalysi
     return HWVAnalysis(
         highest_weight=(4, 2),
         generator="test",
+        witness_mode=witness_mode,
+        witness_present=orbit_nonvanishing == "yes",
+        witness_gap_value=orbit_gap_score,
+        witness_gap_label="test-gap",
+        witness_gap_basis="test witness basis",
         shape_metrics={},
         determinant_orbit_multiplicity=0,
         permanent_orbit_multiplicity=1,
@@ -121,3 +132,72 @@ def test_stretch_primary_ranking_prefers_k2_alive_candidate() -> None:
     assert candidate_gap.localization_status_summary == "required"
     assert candidate_gap.boundary_risk_summary == "high"
     assert candidate_gap.closure_lower_bound_evidence_summary == "weak"
+
+
+def test_ratio_growth_ranking_treats_k2_as_front_door() -> None:
+    emerged = summarize_evaluations(
+        "ratio-emerged",
+        [
+            CandidateEvaluation(
+                candidate_id="ratio-emerged",
+                stretch_factor=1,
+                stretched_partition=(7, 3),
+                determinant=DeterminantSignal(backend="test", exact=True, suppression_score=50.0, details={}),
+                permanent=PermanentSignal(backend="test", exact=True, positivity_score=0.0, details={}),
+                hwv=_hwv("unresolved", "no_orbit_certificate", 20.0, witness_mode="ratio_growth"),
+                gap_score=41.0,
+            ),
+            CandidateEvaluation(
+                candidate_id="ratio-emerged",
+                stretch_factor=2,
+                stretched_partition=(14, 6),
+                determinant=DeterminantSignal(backend="test", exact=True, suppression_score=48.0, details={}),
+                permanent=PermanentSignal(backend="test", exact=True, positivity_score=55.0, details={}),
+                hwv=_hwv("ratio_gap", "needs_localization_check", 60.0, witness_mode="ratio_growth"),
+                gap_score=72.0,
+            ),
+            CandidateEvaluation(
+                candidate_id="ratio-emerged",
+                stretch_factor=3,
+                stretched_partition=(21, 9),
+                determinant=DeterminantSignal(backend="test", exact=True, suppression_score=45.0, details={}),
+                permanent=PermanentSignal(backend="test", exact=True, positivity_score=50.0, details={}),
+                hwv=_hwv("ratio_gap", "needs_localization_check", 58.0, witness_mode="ratio_growth"),
+                gap_score=68.0,
+            ),
+        ],
+    )
+    failed = summarize_evaluations(
+        "ratio-failed",
+        [
+            CandidateEvaluation(
+                candidate_id="ratio-failed",
+                stretch_factor=1,
+                stretched_partition=(6, 4, 2),
+                determinant=DeterminantSignal(backend="test", exact=True, suppression_score=50.0, details={}),
+                permanent=PermanentSignal(backend="test", exact=True, positivity_score=55.0, details={}),
+                hwv=_hwv("ratio_gap", "needs_localization_check", 60.0, witness_mode="ratio_growth"),
+                gap_score=70.0,
+            ),
+            CandidateEvaluation(
+                candidate_id="ratio-failed",
+                stretch_factor=2,
+                stretched_partition=(12, 8, 4),
+                determinant=DeterminantSignal(backend="test", exact=True, suppression_score=20.0, details={}),
+                permanent=PermanentSignal(backend="test", exact=True, positivity_score=15.0, details={}),
+                hwv=_hwv("unresolved", "no_orbit_certificate", 10.0, witness_mode="ratio_growth"),
+                gap_score=18.0,
+            ),
+        ],
+    )
+
+    assert emerged.witness_present_k1 is False
+    assert emerged.witness_present_k2 is True
+    assert emerged.witness_present_k3 is True
+    assert emerged.k_first_failure is None
+    assert emerged.failure_cause_summary == "emerged_at_k2"
+    assert failed.witness_present_k2 is False
+    assert failed.k_first_failure == 2
+    assert failed.failure_cause_summary == "stretch_at_k2"
+    assert emerged.stretch_rank_score > failed.stretch_rank_score
+    assert emerged.rank_score > failed.rank_score

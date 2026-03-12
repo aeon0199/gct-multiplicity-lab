@@ -21,6 +21,7 @@ from .models import (
 )
 from .partitions import partition_text
 from .rank_candidates import orbit_primary_score
+from .witness_modes import witness_spec
 
 
 class ResultStore:
@@ -431,9 +432,11 @@ class ResultStore:
             "families": list(config.families),
             "det_backend": config.det_backend,
             "perm_backend": config.perm_backend,
+            "witness_mode": config.witness_mode,
         }
         config_json = json.dumps(config_payload, sort_keys=True)
         config_hash = hash_payload(config_payload)
+        witness = witness_spec(config.witness_mode)
         manifest_path = self._manifest_root() / f"scan-{run_id}.json"
         save_json_atomic(
             manifest_path,
@@ -442,6 +445,15 @@ class ResultStore:
                 "created_at": now.isoformat(),
                 "config_hash": config_hash,
                 "config": config_payload,
+                "witness": {
+                    "name": witness.name,
+                    "stretch_semantics": witness.stretch_semantics,
+                    "determinant_object": witness.determinant_object,
+                    "permanent_object": witness.permanent_object,
+                    "padding_semantics": witness.padding_semantics,
+                    "gap_semantics": witness.gap_semantics,
+                    "summary": witness.summary,
+                },
                 "database_path": str(self.path),
             },
         )
@@ -521,6 +533,10 @@ class ResultStore:
         return arena_run_id
 
     def store_candidate(self, run_id: str, candidate: Candidate) -> None:
+        lineage = dict(candidate.lineage)
+        lineage.setdefault("witness_mode", candidate.witness_mode)
+        lineage.setdefault("stretch_factor", candidate.stretch_factor)
+        lineage.setdefault("base_partition", list(candidate.base_partition or candidate.partition))
         self.conn.execute(
             """
             insert into candidates (
@@ -558,7 +574,7 @@ class ResultStore:
                 json.dumps(candidate.partition),
                 json.dumps(candidate.features, sort_keys=True),
                 json.dumps(candidate.family_params, sort_keys=True),
-                json.dumps(candidate.lineage, sort_keys=True),
+                json.dumps(lineage, sort_keys=True),
             ],
         )
 
@@ -603,6 +619,8 @@ class ResultStore:
             family_params_json,
             lineage_json,
         ) = row
+        lineage = dict(json.loads(lineage_json or "{}"))
+        base_partition_values = lineage.get("base_partition", json.loads(partition_json))
         return Candidate(
             search_slice=SearchSlice(n=int(n_size), N=int(ambient_n), degree=int(degree)),
             family=str(family),
@@ -613,7 +631,10 @@ class ResultStore:
             partition=tuple(int(value) for value in json.loads(partition_json)),
             features=dict(json.loads(features_json)),
             family_params=dict(json.loads(family_params_json)),
-            lineage=dict(json.loads(lineage_json or "{}")),
+            witness_mode=str(lineage.get("witness_mode", "legacy_partition_stretch")),
+            stretch_factor=int(lineage.get("stretch_factor", 1)),
+            base_partition=tuple(int(value) for value in base_partition_values),
+            lineage=lineage,
         )
 
     def store_evaluation(self, run_id: str, evaluation: CandidateEvaluation) -> None:
@@ -649,6 +670,11 @@ class ResultStore:
                     {
                         "highest_weight": list(evaluation.hwv.highest_weight),
                         "generator": evaluation.hwv.generator,
+                        "witness_mode": evaluation.hwv.witness_mode,
+                        "witness_present": evaluation.hwv.witness_present,
+                        "witness_gap_value": evaluation.hwv.witness_gap_value,
+                        "witness_gap_label": evaluation.hwv.witness_gap_label,
+                        "witness_gap_basis": evaluation.hwv.witness_gap_basis,
                         "shape_metrics": evaluation.hwv.shape_metrics,
                         "determinant_orbit_multiplicity": evaluation.hwv.determinant_orbit_multiplicity,
                         "permanent_orbit_multiplicity": evaluation.hwv.permanent_orbit_multiplicity,
@@ -855,6 +881,10 @@ class ResultStore:
                     "gap_score": gap_score_value,
                     "highest_weight": tuple(payload.get("highest_weight", [])),
                     "generator": payload.get("generator"),
+                    "witness_mode": payload.get("witness_mode"),
+                    "witness_present": payload.get("witness_present"),
+                    "witness_gap_label": payload.get("witness_gap_label"),
+                    "witness_gap_value": payload.get("witness_gap_value"),
                     "determinant_orbit_status": payload.get("determinant_orbit_status"),
                     "permanent_orbit_status": payload.get("permanent_orbit_status"),
                     "determinant_orbit_multiplicity": payload.get("determinant_orbit_multiplicity"),
@@ -1012,6 +1042,7 @@ class ResultStore:
             f"- Role: `{profile.candidate_role}`",
             f"- Control kind: `{profile.control_kind or 'none'}`",
             f"- Generator strategy: `{profile.generator_strategy}`",
+            f"- Witness mode: `{profile.lineage.get('witness_mode', 'legacy_partition_stretch')}`",
             f"- Base partition: `{partition_text(profile.base_partition)}`",
             f"- Stretch witness status: `{profile.stretch_witness_status}`",
             f"- Probe failure status: `{profile.probe_failure_status}`",
@@ -1343,6 +1374,11 @@ def orbit_primary_score_from_payload(payload: dict[str, object]) -> float:
     hwv = HWVAnalysis(
         highest_weight=tuple(int(value) for value in payload.get("highest_weight", [])),
         generator=str(payload.get("generator", "stored-highest-weight")),
+        witness_mode=str(payload.get("witness_mode", "legacy_partition_stretch")),
+        witness_present=bool(payload.get("witness_present", False)),
+        witness_gap_value=float(payload.get("witness_gap_value", 0.0)),
+        witness_gap_label=str(payload.get("witness_gap_label", "uncomputed")),
+        witness_gap_basis=str(payload.get("witness_gap_basis", "")),
         shape_metrics=dict(payload.get("shape_metrics", {})),
         determinant_orbit_multiplicity=payload.get("determinant_orbit_multiplicity"),
         permanent_orbit_multiplicity=payload.get("permanent_orbit_multiplicity"),

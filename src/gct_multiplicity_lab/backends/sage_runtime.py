@@ -8,6 +8,7 @@ from typing import Any
 from sage.all import Partitions, QQ, Partition, SymmetricFunctions
 from sage.libs.symmetrica.all import plethysm as symmetrica_plethysm
 
+from ..witness_modes import effective_degree, padding_shift as witness_padding_shift, witness_spec
 
 SCHUR = SymmetricFunctions(QQ).s()
 POWER = SymmetricFunctions(QQ).p()
@@ -92,15 +93,23 @@ def compute_determinant_signal(payload: dict[str, Any]) -> dict[str, Any]:
     partition = _normalize_partition(payload["partition"])
     N = int(payload["N"])
     degree = int(payload["degree"])
-    rectangle = tuple([degree] * N)
+    stretch_factor = int(payload.get("stretch_factor", 1))
+    witness_mode = str(payload.get("witness_mode", "legacy_partition_stretch"))
+    spec = witness_spec(witness_mode)
+    effective = effective_degree(witness_mode, degree=degree, stretch_factor=stretch_factor)
+    rectangle = tuple([effective] * N)
     ordinary = _ordinary_rectangular_kronecker(rectangle, partition)
     symmetric = _symmetric_rectangular_kronecker(rectangle, partition)
     suppression_score = round(100.0 / (1.0 + symmetric + 0.5 * ordinary), 3)
     return {
         "suppression_score": suppression_score,
         "details": {
-            "label": "exact rectangular coefficient surrogate",
+            "label": "exact determinant-side witness signal",
             "method": "Sage Schur Kronecker + symmetric-character formula",
+            "witness_mode": witness_mode,
+            "witness_summary": spec.summary,
+            "stretch_factor": stretch_factor,
+            "effective_degree": effective,
             "rectangle_partition": list(rectangle),
             "ordinary_rectangular_kronecker": ordinary,
             "symmetric_rectangular_kronecker": symmetric,
@@ -111,26 +120,50 @@ def compute_determinant_signal(payload: dict[str, Any]) -> dict[str, Any]:
 
 def compute_permanent_signal(payload: dict[str, Any]) -> dict[str, Any]:
     partition = _normalize_partition(payload["partition"])
+    base_partition = _normalize_partition(payload.get("base_partition", payload["partition"]))
     n = int(payload["n"])
     N = int(payload["N"])
     degree = int(payload["degree"])
-    padding_shift = degree * max(0, N - n)
-    trimmed_first_row = partition[0] - padding_shift if partition else -1
-    trimmed_partition = _normalize_partition([trimmed_first_row] + list(partition[1:]))
-    trimmed_valid = trimmed_first_row >= 0 and sum(trimmed_partition) == degree * n
-    trimmed_coeff = (
-        _plethysm_coefficient(degree, n, trimmed_partition) if trimmed_valid else 0
+    stretch_factor = int(payload.get("stretch_factor", 1))
+    witness_mode = str(payload.get("witness_mode", "legacy_partition_stretch"))
+    spec = witness_spec(witness_mode)
+    effective = effective_degree(witness_mode, degree=degree, stretch_factor=stretch_factor)
+    padding_shift = witness_padding_shift(
+        witness_mode,
+        degree=degree,
+        n=n,
+        N=N,
+        stretch_factor=stretch_factor,
     )
-    ambient_coeff = _plethysm_coefficient(degree, N, partition)
-    combined_signal = float(ambient_coeff)
-    if padding_shift > 0:
-        combined_signal = trimmed_coeff + 0.35 * ambient_coeff
+    if witness_mode == "no_padding_control":
+        trimmed_partition = partition
+        trimmed_valid = sum(trimmed_partition) == effective * N
+        trimmed_coeff = _plethysm_coefficient(effective, N, trimmed_partition) if trimmed_valid else 0
+        ambient_coeff = trimmed_coeff
+        combined_signal = float(ambient_coeff)
+    else:
+        trimmed_first_row = partition[0] - padding_shift if partition else -1
+        trimmed_partition = _normalize_partition([trimmed_first_row] + list(partition[1:]))
+        trimmed_valid = trimmed_first_row >= 0 and sum(trimmed_partition) == effective * n
+        trimmed_coeff = _plethysm_coefficient(effective, n, trimmed_partition) if trimmed_valid else 0
+        ambient_coeff = _plethysm_coefficient(effective, N, partition)
+        if witness_mode == "fixed_degree":
+            combined_signal = float(trimmed_coeff)
+        else:
+            combined_signal = float(ambient_coeff)
+            if padding_shift > 0:
+                combined_signal = trimmed_coeff + 0.35 * ambient_coeff
     positivity_score = round(100.0 * combined_signal / (1.0 + combined_signal), 3)
     return {
         "positivity_score": positivity_score,
         "details": {
-            "label": "exact plethysm positivity surrogate",
+            "label": "exact permanent-side witness signal",
             "method": "Symmetrica plethysm on ambient and padding-trimmed partitions",
+            "witness_mode": witness_mode,
+            "witness_summary": spec.summary,
+            "stretch_factor": stretch_factor,
+            "effective_degree": effective,
+            "base_partition": list(base_partition),
             "candidate_partition": list(partition),
             "padding_shift": padding_shift,
             "trimmed_partition": list(trimmed_partition),

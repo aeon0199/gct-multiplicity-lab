@@ -1,0 +1,18 @@
+scan_name = "witness-fixed-degree-small"
+n_values = [3]
+n_max_factor = 2
+degree_values = [2]
+stretch_factors = [1, 2, 3]
+max_rows = 5
+min_first_row_ratio = 0.45
+families = [
+  "fat_rows",
+  "long_first_row_rect_tail",
+  "ultra_thin_pairs",
+]
+det_backend = "sage-exact"
+perm_backend = "sage-exact"
+witness_mode = "fixed_degree"
+database_path = "data/witness_fixed_degree_small.duckdb"
+markdown_report_path = "reports/witness_fixed_degree_small.md"
+plot_path = "reports/witness_fixed_degree_small.png"

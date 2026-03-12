@@ -8,6 +8,7 @@ from .closure_subtests import (
     permanent_orbit_multiplicity,
 )
 from .models import Candidate, DeterminantSignal, HWVAnalysis, PermanentSignal
+from .witness_modes import witness_gap
 
 
 def _shape_metrics(candidate: Candidate, padding_shift: int) -> dict[str, float | int | bool]:
@@ -83,16 +84,18 @@ def analyze_hwv_orbit_closure(
     else:
         perm_status = "vanished"
 
+    witness_result = witness_gap(candidate.witness_mode, determinant, permanent)
     if det_status == "suppressed" and perm_status == "certified_nonzero":
-        orbit_gap_status = "candidate_gap"
+        default_orbit_gap_status = "candidate_gap"
     elif det_status == "present" and perm_status == "certified_nonzero":
-        orbit_gap_status = "shared_positive"
+        default_orbit_gap_status = "shared_positive"
     elif det_status == "suppressed" and perm_status == "vanished":
-        orbit_gap_status = "fully_suppressed"
+        default_orbit_gap_status = "fully_suppressed"
     elif "proxy_only" in (det_status, perm_status):
-        orbit_gap_status = "proxy_only"
+        default_orbit_gap_status = "proxy_only"
     else:
-        orbit_gap_status = "unresolved"
+        default_orbit_gap_status = "unresolved"
+    orbit_gap_status = str(witness_result.get("orbit_gap_status", default_orbit_gap_status))
 
     orbit_hwv_nonvanishing = _orbit_hwv_nonvanishing_status(perm_status)
     determinant_orbit_suppression = _determinant_orbit_suppression_status(det_status)
@@ -145,13 +148,23 @@ def analyze_hwv_orbit_closure(
     return HWVAnalysis(
         highest_weight=highest_weight,
         generator="partition-highest-weight",
+        witness_mode=candidate.witness_mode,
+        witness_present=bool(witness_result["present"]),
+        witness_gap_value=float(witness_result["value"]),
+        witness_gap_label=str(witness_result["label"]),
+        witness_gap_basis=str(witness_result["basis"]),
         shape_metrics=shape_metrics,
         determinant_orbit_multiplicity=det_multiplicity,
         permanent_orbit_multiplicity=perm_multiplicity,
         determinant_orbit_status=det_status,
         permanent_orbit_status=perm_status,
         orbit_gap_status=orbit_gap_status,
-        orbit_gap_score=_orbit_gap_score(det_multiplicity, perm_multiplicity),
+        orbit_gap_score=max(
+            _orbit_gap_score(det_multiplicity, perm_multiplicity),
+            round(20.0 * float(witness_result["value"]), 3)
+            if candidate.witness_mode == "ratio_growth"
+            else 0.0,
+        ),
         closure_lower_bound=0,
         closure_upper_bound=None,
         closure_status=closure_status,

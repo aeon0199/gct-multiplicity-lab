@@ -41,6 +41,7 @@ class StructuralDeterminantBackend(DeterminantBackend):
             suppression_score=suppression,
             details={
                 "label": "structural suppression proxy",
+                "witness_mode": candidate.witness_mode,
                 "first_row_ratio": round(features["first_row_ratio"], 4),
                 "rectangle_distance": round(features["rectangle_distance"], 4),
                 "tail_flatness": round(features["tail_flatness"], 4),
@@ -84,6 +85,7 @@ class StructuralPermanentBackend(PermanentBackend):
             positivity_score=positivity,
             details={
                 "label": "positivity surrogate",
+                "witness_mode": candidate.witness_mode,
                 "first_row_ratio": round(features["first_row_ratio"], 4),
                 "tail_flatness": round(features["tail_flatness"], 4),
                 "row_fit": round(row_fit, 4),

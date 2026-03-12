@@ -23,10 +23,16 @@ def evaluate_stretch_ray(
         stretched_partition = stretch_partition(candidate.partition, factor)
         stretched_features = shape_features(stretched_partition, row_budget=row_budget)
         stretched_features["padding_gap"] = float(candidate.search_slice.padding_gap)
+        base_partition = candidate.base_partition or candidate.partition
+        stretched_lineage = dict(candidate.lineage)
+        stretched_lineage["stretch_factor"] = factor
         stretched_candidate = replace(
             candidate,
             partition=stretched_partition,
             features=stretched_features,
+            stretch_factor=factor,
+            base_partition=base_partition,
+            lineage=stretched_lineage,
         )
         det_signal = evaluate_det_side(stretched_candidate, det_backend)
         perm_signal = evaluate_perm_side(stretched_candidate, perm_backend)
@@ -45,7 +51,7 @@ def evaluate_stretch_ray(
                 determinant=det_signal,
                 permanent=perm_signal,
                 hwv=hwv_analysis,
-                gap_score=gap_score(det_signal, perm_signal),
+                gap_score=gap_score(det_signal, perm_signal, witness_mode=stretched_candidate.witness_mode),
             )
         )
     return evaluations

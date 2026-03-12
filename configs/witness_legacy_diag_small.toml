@@ -1,0 +1,16 @@
+scan_name = "witness-legacy-diag-small"
+n_values = [3]
+n_max_factor = 2
+degree_values = [2]
+stretch_factors = [1, 2, 3]
+max_rows = 3
+min_first_row_ratio = 0.45
+families = [
+  "fat_rows",
+]
+det_backend = "sage-exact"
+perm_backend = "sage-exact"
+witness_mode = "legacy_partition_stretch"
+database_path = "data/witness_legacy_diag_small.duckdb"
+markdown_report_path = "reports/witness_legacy_diag_small.md"
+plot_path = "reports/witness_legacy_diag_small.png"

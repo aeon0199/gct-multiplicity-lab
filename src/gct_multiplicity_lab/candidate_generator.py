@@ -215,12 +215,17 @@ def generate_candidates(search_slice: SearchSlice, config: ScanConfig) -> list[C
                 family_class=family_class,
                 generator_strategy=generator_strategy,
                 candidate_role="target",
+                witness_mode=config.witness_mode,
+                stretch_factor=1,
+                base_partition=partition,
                 lineage={
                     "source": "generator",
                     "family_labels": sorted(family_map[partition]),
                     "family_classes": sorted(family_class_map[partition]),
                     "generator_strategies": sorted(strategy_map[partition]),
                     "family_params": params_map[partition],
+                    "witness_mode": config.witness_mode,
+                    "base_partition": list(partition),
                 },
             )
         )

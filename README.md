@@ -79,6 +79,63 @@ gct-gap scan --config configs/stretch_persistent_small.toml
 gct-gap scan --config configs/ultra_thin_small.toml
 ```
 
+## Witness Explorer
+
+The lab now supports explicit witness modes instead of one implicit stretch semantics:
+
+- `legacy_partition_stretch`
+- `degree_coupled_stretch`
+- `fixed_degree`
+- `ratio_growth`
+- `no_padding_control`
+
+Each run writes the witness mode and semantics into the scan manifest and Markdown report so witness comparisons stay explicit.
+
+Current note:
+- `ratio_growth` is now treated as a witness-specific emergence-first mode, so ranking and arena gating use `k=2` as the front door and `k=3` as the next persistence check.
+
+Example commands:
+
+```bash
+gct-gap describe-config --config configs/witness_degree_coupled_small.toml
+gct-gap scan --config configs/witness_legacy_small.toml
+gct-gap scan --config configs/witness_degree_coupled_small.toml
+gct-gap scan --config configs/witness_fixed_degree_small.toml
+gct-gap scan --config configs/witness_ratio_small.toml
+gct-gap scan --config configs/witness_no_padding_small.toml
+gct-gap ratio-anchor-study
+gct-gap pocket-map
+```
+
+## Strict Runner
+
+For long exact runs, the repo now includes a lightweight local runner with immutable job manifests, queued/running/finished states, per-attempt logs, resume support, and a static dashboard.
+
+Example flow:
+
+```bash
+gct-gap runner submit-scan --config configs/witness_ratio_small.toml --mode strict --python-bin "$(which python)"
+gct-gap runner submit-pocket-map --mode strict --python-bin "$(which python)"
+gct-gap runner list
+gct-gap runner run-next
+gct-gap runner dashboard
+```
+
+If you want a real local control panel instead of CLI-only runner commands:
+
+```bash
+gct-gap runner control-panel
+```
+
+That starts a local web UI and opens it in your browser.
+
+Artifacts land under:
+
+- `data/runner/jobs/<job_id>/manifest.json`
+- `data/runner/jobs/<job_id>/attempt-<n>.log`
+- `data/runner/jobs/<job_id>/attempt-<n>-result.json`
+- `reports/runner_dashboard.html`
+
 Arena runs now also emit:
 
 - config-hashed manifests under `data/manifests/`,
@@ -114,6 +171,7 @@ Those families are tagged as `target::ultra_thin_bounded_body` and scored with t
   - stretch-ray bookkeeping,
   - DuckDB persistence,
   - ranking and plotting,
+  - explicit witness-mode selection and witness semantics manifests,
   - determinant-side ordinary and symmetric rectangular coefficients,
   - permanent-side exact plethysm coefficients for ambient and padding-trimmed partitions,
   - highest-weight candidate labeling,
