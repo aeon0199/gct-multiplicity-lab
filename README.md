@@ -1,40 +1,38 @@
 # GCT Multiplicity Lab
 
-This project is a research scaffold for the experiment you described:
+Open-source experiment infrastructure for geometric complexity theory, focused on computational witness testing around `permanent vs determinant`.
 
-- generate structured partition families,
-- scan for determinant-side suppression,
-- probe padded-permanent-side positivity surrogates,
-- stretch promising partitions along rays,
-- store everything in DuckDB,
-- rank candidate families and plot the gap signal.
+This repo is not a proof engine. It is a reproducible research lab for:
 
-Milestone 1 is intentionally honest:
+- testing multiple witness formulations,
+- running exact and proxy scans,
+- mapping regime-dependent pockets,
+- staging long exact runs safely,
+- and turning experimental math results into inspectable artifacts.
 
-- the pipeline is runnable today in pure Python,
-- determinant and permanent scores are structural proxies,
-- Sage/Symmetrica hooks are already carved out for exact coefficient engines later.
+## Current State
 
-## Project layout
+The project has moved well past a toy scaffold.
 
-```text
-src/gct_multiplicity_lab/
-  backends/
-  candidate_generator.py
-  det_side_filter.py
-  perm_side_probe.py
-  stretch_ray_runner.py
-  rank_candidates.py
-  reporting.py
-  storage.py
-  cli.py
-configs/
-  tiny_scan.toml
-docs/
-  build-spec.md
-output/jupyter-notebook/
-  report_notebook.ipynb
-```
+It currently supports:
+
+- multiple witness modes, including `ratio_growth`,
+- exact Sage/Symmetrica-backed determinant and permanent signals,
+- regime scans and two-row pocket maps,
+- hook-core fiber sweeps,
+- a strict local runner with logs/manifests/results,
+- a local control panel,
+- Discord notifications for finished/failed runner jobs,
+- and Markdown/JSON artifacts that are easy to hand off to other AIs or collaborators.
+
+The strongest current research signal is:
+
+- `ratio_growth` is the first witness mode with real life,
+- `Type A` and `Type B` behavior separate cleanly,
+- the signal is regime-dependent,
+- and in `n=5, N=7, d=2` the balanced endpoint `(7,7)` revives `Type A` at `k=2`.
+
+This is still an active research codebase. The math picture is changing as new exact runs land.
 
 ## Quickstart
 
@@ -44,14 +42,21 @@ cd gct-multiplicity-lab
 uv venv
 source .venv/bin/activate
 uv pip install -e ".[dev]"
+pytest
+```
+
+Basic baseline run:
+
+```bash
 gct-gap scan --config configs/tiny_scan.toml
 gct-gap report
-pytest
 ```
 
 ## Sage Environment
 
-SageMath and Symmetrica are installed in a dedicated conda-forge environment:
+Exact work uses SageMath + Symmetrica.
+
+Example:
 
 ```bash
 conda activate gct-sage
@@ -59,29 +64,23 @@ sage --version
 gct-gap backend-status
 ```
 
-Notebook support is also registered under the Jupyter kernel name `gct-sage` with display name `SageMath (gct-sage)`.
-
-An exact-backend smoke config is included:
+Exact witness-mode smoke scans:
 
 ```bash
-gct-gap scan --config configs/sage_exact_small.toml
+gct-gap scan --config configs/witness_legacy_small.toml
+gct-gap scan --config configs/witness_fixed_degree_small.toml
+gct-gap scan --config configs/witness_degree_coupled_small.toml
+gct-gap scan --config configs/witness_ratio_small.toml
+gct-gap scan --config configs/witness_no_padding_small.toml
 ```
 
-The new HWV / Orbit / Closure scaffold can be exercised with:
+## Main Workflows
 
-```bash
-gct-gap scan --config configs/hwv_closure_small.toml
-gct-gap hwv-report --config configs/hwv_closure_small.toml
-gct-gap closure-report --config configs/hwv_closure_small.toml
-gct-gap arena --config configs/hwv_closure_small.toml --top-families 3 --stretch-factors 1,2,3
-gct-gap arena-report --config configs/hwv_closure_small.toml
-gct-gap scan --config configs/stretch_persistent_small.toml
-gct-gap scan --config configs/ultra_thin_small.toml
-```
+### Witness Explorer
 
-## Witness Explorer
+The lab now treats witness semantics as a first-class object.
 
-The lab now supports explicit witness modes instead of one implicit stretch semantics:
+Supported witness modes:
 
 - `legacy_partition_stretch`
 - `degree_coupled_stretch`
@@ -89,120 +88,199 @@ The lab now supports explicit witness modes instead of one implicit stretch sema
 - `ratio_growth`
 - `no_padding_control`
 
-Each run writes the witness mode and semantics into the scan manifest and Markdown report so witness comparisons stay explicit.
+The current live mode is usually `ratio_growth`.
 
-Current note:
-- `ratio_growth` is now treated as a witness-specific emergence-first mode, so ranking and arena gating use `k=2` as the front door and `k=3` as the next persistence check.
+Important note:
+- `ratio_growth` is treated as an emergence-first witness.
+- In practice that means `k=2` is the front door and `k=3` is the next persistence check.
 
-Example commands:
+Useful commands:
 
 ```bash
-gct-gap describe-config --config configs/witness_degree_coupled_small.toml
-gct-gap scan --config configs/witness_legacy_small.toml
-gct-gap scan --config configs/witness_degree_coupled_small.toml
-gct-gap scan --config configs/witness_fixed_degree_small.toml
-gct-gap scan --config configs/witness_ratio_small.toml
-gct-gap scan --config configs/witness_no_padding_small.toml
+gct-gap describe-config --config configs/witness_ratio_small.toml
 gct-gap ratio-anchor-study
+gct-gap pocket-map
+gct-gap trimmed-diagnostic
+```
+
+### Two-Row Pocket Mapping
+
+This is the main way we study regime-dependent signal geometry.
+
+```bash
 gct-gap pocket-map
 ```
 
-## Strict Runner
-
-For long exact runs, the repo now includes a lightweight local runner with immutable job manifests, queued/running/finished states, per-attempt logs, resume support, and a static dashboard.
-
-Example flow:
+Scoped pocket map:
 
 ```bash
-gct-gap runner submit-scan --config configs/witness_ratio_small.toml --mode strict --python-bin "$(which python)"
-gct-gap runner submit-pocket-map --mode strict --python-bin "$(which python)"
-gct-gap runner list
+gct-gap pocket-map --n-size 4 --ambient-n 6 --degrees 2
+```
+
+### Hook-Core Fiber Sweep
+
+For codimension-2 hook-core studies, the repo now supports a staged fiber sweep.
+
+It:
+
+- screens the full lift fiber at `k=1,2`,
+- promotes only real `k=2` survivors,
+- then pushes those survivors to `k=3+`.
+
+Example:
+
+```bash
+gct-gap fiber-sweep --n-size 5 --ambient-n 7 --degree 2
+```
+
+This was added specifically to avoid wasting hours on dead lifts before seeing the rest of the fiber.
+
+## Strict Runner
+
+For long exact runs, use the built-in runner instead of babysitting one-off commands.
+
+Features:
+
+- immutable job manifests,
+- queued / running / finished / failed states,
+- per-attempt logs,
+- result files,
+- simple dashboard/control panel,
+- and Discord notifications.
+
+Queue and run a scan:
+
+```bash
+gct-gap runner submit-scan --config configs/tiny_scan.toml --mode strict --python-bin "$(which python)"
 gct-gap runner run-next
+```
+
+Run immediately with live output:
+
+```bash
+gct-gap runner start-scan --config configs/tiny_scan.toml --python-bin .venv/bin/python
+gct-gap runner start-pocket-map --python-bin /Users/joshmalone/miniforge3/envs/gct-sage/bin/python
+gct-gap runner start-fiber-sweep --python-bin /Users/joshmalone/miniforge3/envs/gct-sage/bin/python --n-size 5 --ambient-n 7 --degree 2
+```
+
+List jobs:
+
+```bash
+gct-gap runner list
+```
+
+Render the static dashboard:
+
+```bash
 gct-gap runner dashboard
 ```
 
-If you want a real local control panel instead of CLI-only runner commands:
+Run the local control panel:
 
 ```bash
 gct-gap runner control-panel
 ```
 
-That starts a local web UI and opens it in your browser.
-
-Artifacts land under:
+Runner artifacts land under:
 
 - `data/runner/jobs/<job_id>/manifest.json`
 - `data/runner/jobs/<job_id>/attempt-<n>.log`
 - `data/runner/jobs/<job_id>/attempt-<n>-result.json`
 - `reports/runner_dashboard.html`
 
-Arena runs now also emit:
+## Discord Notifications
 
-- config-hashed manifests under `data/manifests/`,
-- Observer-style event logs under `data/arena/<arena_run_id>/events.json`,
-- per-family autopsies under `data/arena/<arena_run_id>/*-autopsy.md`,
-- control-family calibration artifacts under `data/arena/<arena_run_id>/probe_calibration.json`.
+The runner can post finish/fail notifications to Discord via webhook.
 
-That scan now uses orbit-first ranking:
+The webhook is loaded from either:
 
-- `rank_score`: primary orbit / HWV / closure-aware ranking
-- `stretch_rank_score`: front-door stretch-survival score centered on `k=1`, `k=2`, `k=3`, first failure depth, and degradation slope
-- `coefficient_rank_score`: legacy coefficient-heavy signal
-- `orbit_rank_score`: status-aware orbit-first score used to push `candidate_gap` cases to the top
+- env var: `GCT_DISCORD_WEBHOOK_URL`
+- or local file: `data/runner/discord_webhook_url.txt`
 
-The stretch-persistent search config mixes:
+The webhook file is local-only and should not be committed.
 
-- legacy local-winner benchmark families,
-- new stretch-persistent generator families with paired / repeated tail structure,
-- generator benchmark comparison tables so new families are measured against the old `k=1` mirage class.
+## Project Layout
 
-The ultra-thin search config adds:
+```text
+src/gct_multiplicity_lab/
+  backends/
+  cli.py
+  runner.py
+  control_panel.py
+  witness_modes.py
+  ratio_anchor_study.py
+  pocket_map.py
+  fiber_sweep.py
+  prediction_study.py
+  trimmed_partition_diagnostic.py
+  candidate_generator.py
+  stretch_ray_runner.py
+  rank_candidates.py
+  reporting.py
+  storage.py
+configs/
+docs/
+output/jupyter-notebook/
+```
 
-- `ultra_thin_pairs`
-- `ultra_thin_quads`
-- `ultra_thin_even_mini`
+## Exact vs Proxy
 
-Those families are tagged as `target::ultra_thin_bounded_body` and scored with the same stretch-first front door.
+### Exact today
 
-## What is exact vs proxy right now
+- partition generation and stretch bookkeeping,
+- witness-mode selection,
+- exact determinant-side ordinary and symmetric rectangular coefficients,
+- exact permanent-side plethysm coefficients,
+- ratio-anchor studies,
+- pocket maps,
+- trimmed diagnostics,
+- hook-core fiber sweeps,
+- runner manifests/logs/results.
 
-- Exact today:
-  - partition-family generation,
-  - stretch-ray bookkeeping,
-  - DuckDB persistence,
-  - ranking and plotting,
-  - explicit witness-mode selection and witness semantics manifests,
-  - determinant-side ordinary and symmetric rectangular coefficients,
-  - permanent-side exact plethysm coefficients for ambient and padding-trimmed partitions,
-  - highest-weight candidate labeling,
-  - orbit-side nonvanishing bookkeeping,
-  - structured closure bookkeeping with localization status, boundary risk, and closure lower-bound evidence labels,
-  - provenance fields (`method`, `basis`, `rigor`) for every closure-facing summary,
-  - stored closure subtests in DuckDB plus JSON artifacts under `data/closure_subtests/<run_id>/`,
-  - a first real closure-facing subtest: `first_row_collapse_boundary_probe_v1`, which stress-tests orbit witnesses on nearby first-row-collapse degenerations.
-  - a stretch-first arena gate that requires witness survival through `k = 2` before closure probes run,
-  - an adversarial closure arena that attacks only stretch-alive families with `first_row_collapse_boundary_probe_v1` and `body_diffusion_probe_v1` across small stretch values,
-  - a control bench with negative and synthetic sanity controls,
-  - per-probe calibration summaries that record kill/survival rates across targets and controls,
-  - event-log reconstruction for arena runs,
-  - family lineage metadata, witness trajectories, `k_first_failure`, `failure_cause`, and autopsy reports.
-- Proxy today:
-  - the final suppression and positivity scores used for ranking orbit-gap candidates.
-  - the interpretation of closure carryover from those subtests; this is still heuristic-experimental, not a theorem about orbit closures.
-- Planned next:
-  - stronger determinant-side rectangular symmetric Kronecker routines beyond the current small exact engine,
-  - higher-weight and invariant probes on the padded-permanent side.
+### Proxy / heuristic today
 
-The current negative structural memo for the present generator bias is:
+- some ranking layers used for broader scans,
+- some closure interpretation layers,
+- and some of the early candidate-family benchmarking logic.
 
-- [docs/stretch_gate_negative_conjecture.md](docs/stretch_gate_negative_conjecture.md)
+### Still expensive
 
-## Sage milestone plan
+The hardest exact bottleneck is still determinant-side work at higher stretch, especially `k=3`.
+The staged sweep logic exists because single hard exact calls can otherwise dominate an entire run.
 
-When SageMath is installed, wire the backends listed in [docs/build-spec.md](docs/build-spec.md) into:
+## Current Research Notes
 
-- `gct_multiplicity_lab/backends/sage_stub.py`
-- `gct_multiplicity_lab/det_side_filter.py`
-- `gct_multiplicity_lab/perm_side_probe.py`
+Useful notes in `docs/`:
 
-The CLI and storage layer are already built to accept backend swaps without changing the rest of the pipeline.
+- [build-spec.md](docs/build-spec.md)
+- [ratio_growth_emergence_update.md](docs/ratio_growth_emergence_update.md)
+- [two_row_pocket_map_initial_findings.md](docs/two_row_pocket_map_initial_findings.md)
+- [witness_targeted_diagnostic.md](docs/witness_targeted_diagnostic.md)
+- [stretch_gate_negative_conjecture.md](docs/stretch_gate_negative_conjecture.md)
+- [shareable_ai_handoff.md](docs/shareable_ai_handoff.md)
+
+## Development
+
+Run focused tests:
+
+```bash
+pytest -q
+```
+
+If you are working on the runner or fiber sweep specifically:
+
+```bash
+pytest -q tests/test_runner.py tests/test_control_panel.py tests/test_fiber_sweep.py
+```
+
+## Honest Status
+
+This project is best understood as:
+
+- real research infrastructure,
+- a reproducible experiment lab,
+- and an active witness-discovery codebase.
+
+It is not yet a theorem or proof system.
+
+That is intentional. The goal is to make difficult mathematical experimentation open, inspectable, and extensible rather than trapped in one-off scripts or private notes.
