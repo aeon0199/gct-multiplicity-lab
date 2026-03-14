@@ -11,6 +11,7 @@ from .candidate_generator import generate_candidates, iter_search_slices
 from .config_loader import load_scan_config
 from .control_panel import serve_control_panel
 from .det_side_filter import build_det_backend
+from .fiber_sweep import run_fiber_sweep
 from .perm_side_probe import build_perm_backend
 from .pocket_map import run_two_row_pocket_map, scoped_pocket_slices
 from .prediction_study import run_prediction_study
@@ -31,6 +32,7 @@ from .reporting import (
 from .ratio_anchor_study import run_ratio_anchor_study
 from .runner import (
     build_arena_command,
+    build_fiber_sweep_command,
     build_pocket_map_command,
     build_prediction_study_command,
     build_ratio_anchor_command,
@@ -70,6 +72,13 @@ def _parse_degree_values(value: str | None) -> tuple[int, ...] | None:
     values = tuple(sorted({int(part.strip()) for part in value.split(",") if part.strip()}))
     if not values:
         raise typer.BadParameter("At least one degree value is required.")
+    return values
+
+
+def _parse_int_tuple(value: str) -> tuple[int, ...]:
+    values = tuple(int(part.strip()) for part in value.split(",") if part.strip())
+    if not values:
+        raise typer.BadParameter("At least one value is required.")
     return values
 
 
@@ -483,6 +492,44 @@ def prediction_study(
         typer.echo(row)
 
 
+@app.command("fiber-sweep")
+def fiber_sweep(
+    n_size: int = typer.Option(..., "--n-size"),
+    ambient_n: int = typer.Option(..., "--ambient-n"),
+    degree: int = typer.Option(..., "--degree"),
+    det_backend: str = "sage-exact",
+    perm_backend: str = "sage-exact",
+    k_values: str = "1,2",
+    survivor_k_values: str = "3,4,5",
+) -> None:
+    """Run the full lift-fiber sweep for the hook core in a single regime."""
+
+    root = Path.cwd()
+    results = run_fiber_sweep(
+        root=root,
+        n=n_size,
+        N=ambient_n,
+        degree=degree,
+        det_backend_name=det_backend,
+        perm_backend_name=perm_backend,
+        k_values=_parse_int_tuple(k_values),
+        survivor_k_values=_parse_int_tuple(survivor_k_values),
+        progress_callback=typer.echo,
+    )
+    typer.echo(
+        {
+            "run_id": results["run_id"],
+            "study_hash": results["study_hash"],
+            "report": results["report"],
+            "json": results["json"],
+        }
+    )
+    typer.echo("")
+    typer.echo("Lift Summary")
+    for row in results["lift_summaries"]:
+        typer.echo(row)
+
+
 @app.command("trimmed-diagnostic")
 def trimmed_diagnostic() -> None:
     """Build the trimmed-partition comparison report from the latest exact artifacts."""
@@ -646,6 +693,39 @@ def runner_submit_prediction_study(
     job = submit_job(
         root=root,
         kind="prediction_study",
+        mode=mode,
+        name=name,
+        command=command,
+        metadata=metadata,
+        cwd=root,
+    )
+    typer.echo(job)
+
+
+@runner_app.command("submit-fiber-sweep")
+def runner_submit_fiber_sweep(
+    n_size: int = typer.Option(..., "--n-size"),
+    ambient_n: int = typer.Option(..., "--ambient-n"),
+    degree: int = typer.Option(..., "--degree"),
+    k_values: str = "1,2",
+    survivor_k_values: str = "3,4,5",
+    mode: str = "strict",
+    python_bin: str = default_python_bin(),
+) -> None:
+    """Queue the hook-core fiber sweep for the external runner."""
+
+    root = Path.cwd()
+    command, metadata, name = build_fiber_sweep_command(
+        python_bin=python_bin,
+        n=n_size,
+        N=ambient_n,
+        degree=degree,
+        k_values=_parse_int_tuple(k_values),
+        survivor_k_values=_parse_int_tuple(survivor_k_values),
+    )
+    job = submit_job(
+        root=root,
+        kind="fiber_sweep",
         mode=mode,
         name=name,
         command=command,
@@ -853,6 +933,37 @@ def runner_start_prediction_study(
     _run_submitted_job_live(
         root=root,
         job_kind="prediction_study",
+        mode=mode,
+        name=name,
+        command=command,
+        metadata=metadata,
+    )
+
+
+@runner_app.command("start-fiber-sweep")
+def runner_start_fiber_sweep(
+    n_size: int = typer.Option(..., "--n-size"),
+    ambient_n: int = typer.Option(..., "--ambient-n"),
+    degree: int = typer.Option(..., "--degree"),
+    k_values: str = "1,2",
+    survivor_k_values: str = "3,4,5",
+    mode: str = "strict",
+    python_bin: str = default_python_bin(),
+) -> None:
+    """Queue the fiber sweep and run it immediately with live terminal output."""
+
+    root = Path.cwd()
+    command, metadata, name = build_fiber_sweep_command(
+        python_bin=python_bin,
+        n=n_size,
+        N=ambient_n,
+        degree=degree,
+        k_values=_parse_int_tuple(k_values),
+        survivor_k_values=_parse_int_tuple(survivor_k_values),
+    )
+    _run_submitted_job_live(
+        root=root,
+        job_kind="fiber_sweep",
         mode=mode,
         name=name,
         command=command,

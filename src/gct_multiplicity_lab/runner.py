@@ -3,11 +3,14 @@ from __future__ import annotations
 import ast
 import html
 import json
+import os
 import select
 import sqlite3
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +34,10 @@ def _runner_db(root: Path) -> Path:
 
 def _job_dir(root: Path, job_id: str) -> Path:
     return _runner_root(root) / "jobs" / job_id
+
+
+def _discord_webhook_path(root: Path) -> Path:
+    return _runner_root(root) / "discord_webhook_url.txt"
 
 
 @dataclass(frozen=True)
@@ -381,6 +388,45 @@ def build_prediction_study_command(
     return command, metadata, f"prediction-study:n{n}-N{N}-d{degree}"
 
 
+def build_fiber_sweep_command(
+    *,
+    python_bin: str,
+    n: int,
+    N: int,
+    degree: int,
+    k_values: tuple[int, ...] = (1, 2),
+    survivor_k_values: tuple[int, ...] = (3, 4, 5),
+) -> tuple[list[str], dict[str, Any], str]:
+    command = [
+        python_bin,
+        "-m",
+        "gct_multiplicity_lab.cli",
+        "fiber-sweep",
+        "--n-size",
+        str(n),
+        "--ambient-n",
+        str(N),
+        "--degree",
+        str(degree),
+        "--k-values",
+        ",".join(str(value) for value in k_values),
+        "--survivor-k-values",
+        ",".join(str(value) for value in survivor_k_values),
+    ]
+    metadata = {
+        "study": "fiber_sweep",
+        "witness_mode": "ratio_growth",
+        "front_door": 2,
+        "report_path": "reports/fiber_sweep.md",
+        "scope_n": n,
+        "scope_N": N,
+        "scope_degree": degree,
+        "k_values": list(k_values),
+        "survivor_k_values": list(survivor_k_values),
+    }
+    return command, metadata, f"fiber-sweep:n{n}-N{N}-d{degree}"
+
+
 def build_scoped_pocket_map_command(
     *,
     python_bin: str,
@@ -506,6 +552,109 @@ def collect_result_paths(job: RunnerJob) -> list[str]:
     return found
 
 
+def _load_discord_webhook(root: Path) -> str | None:
+    env_value = os.environ.get("GCT_DISCORD_WEBHOOK_URL")
+    if env_value:
+        return env_value.strip()
+    path = _discord_webhook_path(root)
+    if not path.exists():
+        return None
+    value = path.read_text(encoding="utf-8").strip()
+    return value or None
+
+
+def _send_discord_notification(root: Path, *, job: RunnerJob, return_code: int) -> None:
+    webhook_url = _load_discord_webhook(root)
+    if not webhook_url:
+        return
+    status_emoji = "✅" if return_code == 0 else "❌"
+    title = f"{status_emoji} GCT job {job.status}: {job.name}"
+    result_paths = collect_result_paths(job)
+    result_names = {Path(path).name: path for path in result_paths}
+
+    def _pick_path(*names: str) -> str | None:
+        for name in names:
+            value = result_names.get(name)
+            if value:
+                return value
+        return None
+
+    def _duration_text() -> str | None:
+        if not job.started_at or not job.finished_at:
+            return None
+        try:
+            started = datetime.fromisoformat(job.started_at)
+            finished = datetime.fromisoformat(job.finished_at)
+        except ValueError:
+            return None
+        total_seconds = int((finished - started).total_seconds())
+        if total_seconds < 0:
+            return None
+        minutes, seconds = divmod(total_seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        if hours:
+            return f"{hours}h {minutes}m {seconds}s"
+        if minutes:
+            return f"{minutes}m {seconds}s"
+        return f"{seconds}s"
+
+    report_path = _pick_path(
+        "prediction_study.md",
+        "two_row_pocket_map.md",
+        "trimmed_partition_diagnostic.md",
+        "ratio_anchor_study.md",
+        "arena_report.md",
+        "latest_report.md",
+    )
+    json_path = _pick_path(
+        "prediction_study.json",
+        "two_row_pocket_map.json",
+        "trimmed_partition_diagnostic.json",
+        "ratio_anchor_study.json",
+    )
+    duration_text = _duration_text()
+    lines = [
+        title,
+        f"Job ID: `{job.job_id}`",
+        f"Kind: `{job.kind}`",
+        f"Mode: `{job.mode}`",
+    ]
+    if duration_text:
+        lines.append(f"Duration: `{duration_text}`")
+    if report_path:
+        lines.append(f"Report: `{report_path}`")
+    if json_path:
+        lines.append(f"Data: `{json_path}`")
+    if job.active_log_path:
+        lines.append(f"Log: `{job.active_log_path}`")
+    other_paths = [
+        path
+        for path in result_paths
+        if path not in {report_path, json_path, job.active_log_path, job.active_result_path}
+    ]
+    if job.active_result_path:
+        lines.append(f"Runner result: `{job.active_result_path}`")
+    if other_paths:
+        lines.append("Other results:")
+        lines.extend(f"- `{path}`" for path in other_paths[:4])
+    payload = {"content": "\n".join(lines)}
+    request = urllib.request.Request(
+        webhook_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (compatible; GCTRunner/1.0; +https://github.com/aeon0199/gct-multiplicity-lab)",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            response.read()
+    except (urllib.error.URLError, TimeoutError):
+        return
+
+
 def _execute_job_internal(root: Path, job_id: str, *, stream_output: bool) -> RunnerJob:
     store = RunnerStore(root)
     try:
@@ -597,7 +746,9 @@ def _execute_job_internal(root: Path, job_id: str, *, stream_output: bool) -> Ru
                 error_text=f"command exited with code {return_code}",
                 summary=summary,
             )
-        return store.get(job_id)
+        completed_job = store.get(job_id)
+        _send_discord_notification(root, job=completed_job, return_code=return_code)
+        return completed_job
     finally:
         store.close()
 
